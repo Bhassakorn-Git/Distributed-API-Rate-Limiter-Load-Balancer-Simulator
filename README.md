@@ -1,5 +1,7 @@
 # Distributed API Rate-Limiter & Load-Balancer Simulator
 
+<a href="https://bhassakorn-git.github.io/Distributed-API-Rate-Limiter-Load-Balancer-Simulator/"><img src="https://img.shields.io/badge/Live%20Demo-Open%20Simulator-238636?style=for-the-badge" alt="Live Demo"></a>
+
 **Language:** English | [ภาษาไทย (Thai)](README_th.md)
 
 A production-inspired System Design portfolio project demonstrating **API Gateway Rate Limiting** (`Token Bucket`, `Leaky Bucket`, `Sliding Window Counter`) and **Round-Robin Load Balancing with Failover**. Includes a **bilingual (EN / TH)** interactive real-time browser simulator, a typed Python core module with deterministic unit tests, and bilingual (EN / TH) LaTeX architecture whitepapers.
