@@ -1,5 +1,7 @@
 # Distributed API Rate-Limiter & Load-Balancer Simulator (ระบบจำลองการจำกัดทราฟฟิกและกระจายโหลด API)
 
+<a href="https://bhassakorn-git.github.io/Distributed-API-Rate-Limiter-Load-Balancer-Simulator/"><img src="https://img.shields.io/badge/Live%20Demo-Open%20Simulator-238636?style=for-the-badge" alt="Live Demo"></a>
+
 **ภาษา:** [English](README.md) | ภาษาไทย
 
 โปรเจกต์สาย **System Design** สำหรับโชว์บน GitHub Portfolio จำลองการทำงานของ **API Gateway** ที่ผสานกลไก **Rate Limiting 3 อัลกอริทึม** (`Token Bucket`, `Leaky Bucket`, `Sliding Window Counter`) เข้ากับ **Round-Robin Load Balancer** พร้อมระบบรับมือเมื่อเซิร์ฟเวอร์ล่ม (Failover) ครบทั้งหน้าเว็บจำลอง **2 ภาษา (EN / ไทย)** แบบเรียลไทม์ โค้ด Python พร้อม Unit Tests และเอกสาร Whitepaper เชิงคณิตศาสตร์ทั้งภาษาอังกฤษและภาษาไทย
