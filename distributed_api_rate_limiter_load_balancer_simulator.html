@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distributed API Rate-Limiter &amp; Load-Balancer Simulator</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+      background-color: #0d1117;
+      color: #e6edf3;
+    }
+    code, pre, .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0d1117; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- ====================================================================== -->
+  <!-- SECTION 1: Header, Language Switcher & Simulation Controls             -->
+  <!-- ส่วนหัว ปุ่มสลับภาษา (EN / ไทย) และปุ่มควบคุมการจำลองทราฟฟิก           -->
+  <!-- ====================================================================== -->
+  <header class="border-b border-[#30363d] bg-[#161b22] px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-[#1f6feb]/20 border border-[#58a6ff]/40 flex items-center justify-center text-[#58a6ff] font-bold text-sm">
+          RL
+        </div>
+        <div>
+          <h1 id="ui-title" class="text-base sm:text-lg font-semibold text-[#e6edf3] leading-tight">API Rate-Limiter &amp; Load-Balancer Simulator</h1>
+          <p id="ui-subtitle" class="text-xs text-[#8b949e]">Real-Time Traffic Shaping, Burst Protection &amp; Server Failover Lab</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Language Switcher (EN / ไทย) -->
+        <div class="flex items-center bg-[#0d1117] p-0.5 rounded-md border border-[#30363d]" role="group" aria-label="Language Switcher">
+          <button id="btn-lang-en" type="button" class="px-2.5 py-1 text-xs font-semibold rounded bg-[#1f6feb] text-white transition-colors">EN</button>
+          <button id="btn-lang-th" type="button" class="px-2.5 py-1 text-xs font-semibold rounded text-[#8b949e] hover:text-[#e6edf3] transition-colors">ไทย</button>
+        </div>
+
+        <button id="btn-toggle-run" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#238636] hover:bg-[#2ea043] text-white transition-colors">
+          Pause Simulation
+        </button>
+        <button id="btn-spike" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#d29922]/20 hover:bg-[#d29922]/30 border border-[#d29922]/50 text-[#e3b341] transition-colors">
+          Trigger Traffic Spike (+40 req)
+        </button>
+        <button id="btn-reset" type="button" class="px-3 py-1.5 text-xs font-medium rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] transition-colors">
+          Reset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================== -->
+  <!-- SECTION 2: Main Dashboard Grid (แผงควบคุม, กราฟสด และสถานะเซิร์ฟเวอร์)    -->
+  <!-- ====================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Column: Controls & Algorithm State (4 cols) -->
+    <section class="lg:col-span-4 flex flex-col gap-4">
+      <!-- Algorithm & Sliders -->
+      <div class="bg-[#161b22] border border-[#30363d] rounded-lg p-4 flex flex-col gap-4">
+        <h2 id="ui-config-heading" class="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">Gateway Configuration</h2>
+
+        <div>
+          <label id="ui-algo-label" for="algo-select" class="block text-xs font-medium text-[#e6edf3] mb-1.5">Rate-Limiting Algorithm</label>
+          <select id="algo-select" class="w-full px-3 py-2 text-xs sm:text-sm rounded-md bg-[#0d1117] border border-[#30363d] text-[#e6edf3] focus:outline-none focus:border-[#58a6ff]">
+            <option value="token_bucket">Token Bucket (Allows Controlled Bursts)</option>
+            <option value="leaky_bucket">Leaky Bucket (Smooth Traffic Shaping)</option>
+            <option value="sliding_window">Sliding Window Counter (Boundary Safe)</option>
+          </select>
+          <p id="algo-desc" class="mt-1.5 text-[11px] text-[#8b949e] leading-relaxed"></p>
+        </div>
+
+        <!-- Traffic Rate Slider -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span id="ui-rps-label" class="text-[#8b949e]">Incoming Traffic Rate</span>
+            <span id="val-rps" class="mono font-semibold text-[#58a6ff]">12 req/s</span>
+          </div>
+          <input id="slider-rps" type="range" min="1" max="40" value="12" class="w-full accent-[#1f6feb]" />
+        </div>
+
+        <!-- Capacity / Window Limit Slider -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span id="label-capacity" class="text-[#8b949e]">Bucket Capacity</span>
+            <span id="val-capacity" class="mono font-semibold text-[#e6edf3]">15</span>
+          </div>
+          <input id="slider-capacity" type="range" min="5" max="50" value="15" class="w-full accent-[#1f6feb]" />
+        </div>
+
+        <!-- Refill / Leak / Window Rate Slider -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span id="label-rate" class="text-[#8b949e]">Refill Rate</span>
+            <span id="val-rate" class="mono font-semibold text-[#3fb950]">10 /sec</span>
+          </div>
+          <input id="slider-rate" type="range" min="2" max="30" value="10" class="w-full accent-[#238636]" />
+        </div>
+      </div>
+
+      <!-- Visual Bucket / Window Gauge -->
+      <div class="bg-[#161b22] border border-[#30363d] rounded-lg p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 id="gauge-title" class="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">Live Token Bucket</h2>
+          <span id="gauge-readout" class="mono text-xs font-semibold text-[#58a6ff]">15.0 / 15</span>
+        </div>
+        <div class="w-full h-5 rounded-full bg-[#0d1117] border border-[#30363d] overflow-hidden">
+          <div id="gauge-bar" class="h-full bg-[#1f6feb] transition-all duration-150" style="width: 100%;"></div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+          <div class="bg-[#0d1117] border border-[#30363d] rounded-md p-2">
+            <div id="ui-kpi-allowed-label" class="text-[11px] text-[#8b949e]">Allowed (200)</div>
+            <div id="kpi-allowed" class="mono text-base font-bold text-[#3fb950]">0</div>
+          </div>
+          <div class="bg-[#0d1117] border border-[#30363d] rounded-md p-2">
+            <div id="ui-kpi-blocked-label" class="text-[11px] text-[#8b949e]">Blocked (429)</div>
+            <div id="kpi-blocked" class="mono text-base font-bold text-[#f85149]">0</div>
+          </div>
+          <div class="bg-[#0d1117] border border-[#30363d] rounded-md p-2">
+            <div id="ui-kpi-pass-label" class="text-[11px] text-[#8b949e]">Pass Rate</div>
+            <div id="kpi-pass-rate" class="mono text-base font-bold text-[#e6edf3]">100%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Backend Server Pool (Clickable Failover) -->
+      <div class="bg-[#161b22] border border-[#30363d] rounded-lg p-4 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <h2 id="ui-server-heading" class="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">Round-Robin Backend Pool</h2>
+          <span id="ui-server-hint" class="text-[11px] text-[#6e7681]">Click server to toggle Down</span>
+        </div>
+        <div id="server-grid" class="grid grid-cols-3 gap-2"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Real-Time Chart & Event Stream (8 cols) -->
+    <section class="lg:col-span-8 flex flex-col gap-4">
+      <!-- Live Throughput Chart -->
+      <div class="bg-[#161b22] border border-[#30363d] rounded-lg p-4 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <h2 id="ui-chart-heading" class="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">Real-Time Throughput (Allowed vs. Blocked req/s)</h2>
+          <span id="sim-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#3fb950]"></span>Running
+          </span>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="throughput-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Live Gateway Request Log -->
+      <div class="bg-[#161b22] border border-[#30363d] rounded-lg overflow-hidden flex flex-col flex-1 min-h-[220px]">
+        <div class="px-4 py-2.5 border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ui-log-heading" class="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">Live API Gateway Log (Latest 25 Events)</h2>
+          <span class="mono text-[11px] text-[#8b949e]">HTTP 200 OK · HTTP 429 Too Many Requests · HTTP 503 Unavailable</span>
+        </div>
+        <div id="event-log" class="mono p-3 bg-[#0d1117] text-xs space-y-1 overflow-auto max-h-[240px]"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // [1] BILINGUAL DICTIONARY (EN / TH) & ALGORITHM METADATA
+    // พจนานุกรมข้อความ 2 ภาษา (อังกฤษ / ไทย) สำหรับสลับภาษาทั้งหน้าจอทันที
+    // =========================================================================
+    const I18N = {
+      en: {
+        title: "API Rate-Limiter & Load-Balancer Simulator",
+        subtitle: "Real-Time Traffic Shaping, Burst Protection & Server Failover Lab",
+        pause: "Pause Simulation",
+        resume: "Resume Simulation",
+        spike: "Trigger Traffic Spike (+40 req)",
+        reset: "Reset",
+        configHeading: "Gateway Configuration",
+        algoLabel: "Rate-Limiting Algorithm",
+        rpsLabel: "Incoming Traffic Rate",
+        kpiAllowed: "Allowed (200)",
+        kpiBlocked: "Blocked (429)",
+        kpiPass: "Pass Rate",
+        serverHeading: "Round-Robin Backend Pool",
+        serverHint: "Click server to toggle Down",
+        handled: "Handled",
+        healthy: "HEALTHY",
+        down: "DOWN",
+        chartHeading: "Real-Time Throughput (Allowed vs. Blocked req/s)",
+        running: "Running",
+        paused: "Paused",
+        logHeading: "Live API Gateway Log (Latest 25 Events)",
+        waitingLog: "Waiting for incoming API requests...",
+        chartAllowed: "Allowed (HTTP 200)",
+        chartBlocked: "Blocked (HTTP 429)",
+        unitRps: "req/s",
+        unitPerSec: "/sec",
+        unitTokens: "tokens",
+        unitQueued: "queued",
+        unitWin: "req/2s",
+        algos: {
+          token_bucket: {
+            option: "Token Bucket (Allows Controlled Bursts)",
+            desc: "Refills tokens steadily up to Capacity. Allows short traffic bursts until tokens reach zero.",
+            capLabel: "Bucket Capacity (Tokens)",
+            rateLabel: "Refill Rate (Tokens/sec)",
+            gaugeTitle: "Live Token Bucket (Remaining Tokens)"
+          },
+          leaky_bucket: {
+            option: "Leaky Bucket (Smooth Traffic Shaping)",
+            desc: "Queues incoming requests and processes (leaks) them at a fixed rate. Excess requests overflow and drop.",
+            capLabel: "Queue Capacity (Max Depth)",
+            rateLabel: "Leak Rate (Req/sec)",
+            gaugeTitle: "Live Leaky Bucket (Queue Fill)"
+          },
+          sliding_window: {
+            option: "Sliding Window Counter (Boundary Safe)",
+            desc: "Tracks weighted counts across the previous and current 2-second windows to prevent boundary spikes.",
+            capLabel: "Max Requests / 2s Window",
+            rateLabel: "Effective Rate Reference",
+            gaugeTitle: "Sliding Window Usage (Weighted Count)"
+          }
+        }
+      },
+      th: {
+        title: "ระบบจำลอง API Rate-Limiter & Load-Balancer",
+        subtitle: "ห้องทดลองควบคุมทราฟฟิก ป้องกัน Request พุ่งกระฉูด และจำลองเซิร์ฟเวอร์ล่มแบบสดๆ",
+        pause: "หยุดชั่วคราว",
+        resume: "ทำงานต่อ",
+        spike: "ยิงทราฟฟิกกระชาก (+40 req)",
+        reset: "รีเซ็ต",
+        configHeading: "ตั้งค่า API Gateway",
+        algoLabel: "เลือกอัลกอริทึมจำกัดทราฟฟิก (Rate Limiter)",
+        rpsLabel: "อัตรา Request ขาเข้า",
+        kpiAllowed: "ผ่าน (200)",
+        kpiBlocked: "ถูกบล็อก (429)",
+        kpiPass: "อัตราการผ่าน",
+        serverHeading: "กลุ่มเซิร์ฟเวอร์หลังบ้าน (Round-Robin)",
+        serverHint: "คลิกที่การ์ดเพื่อจำลองเครื่องล่ม",
+        handled: "รับงานแล้ว",
+        healthy: "ปกติ",
+        down: "ล่ม",
+        chartHeading: "กราฟทราฟฟิกแบบเรียลไทม์ (ผ่าน vs ถูกบล็อก ต่อวินาที)",
+        running: "กำลังทำงาน",
+        paused: "หยุดชั่วคราว",
+        logHeading: "บันทึกการทำงานของ Gateway ล่าสุด (25 รายการ)",
+        waitingLog: "กำลังรอรับ API Request...",
+        chartAllowed: "อนุญาตให้ผ่าน (HTTP 200)",
+        chartBlocked: "ถูกบล็อก (HTTP 429)",
+        unitRps: "ครั้ง/วินาที",
+        unitPerSec: "/วินาที",
+        unitTokens: "เหรียญ",
+        unitQueued: "ในคิว",
+        unitWin: "ครั้ง/2วิ",
+        algos: {
+          token_bucket: {
+            option: "Token Bucket (ถังเหรียญ — ยอมให้ Burst ชั่วคราวได้)",
+            desc: "เติมเหรียญเข้าถังอย่างสม่ำเสมอไม่เกินความจุ ยอมรับทราฟฟิกพุ่งชั่วคราวได้จนกว่าเหรียญจะหมด",
+            capLabel: "ความจุถัง (จำนวนเหรียญสูงสุด)",
+            rateLabel: "อัตราเติมเหรียญ (เหรียญ/วินาที)",
+            gaugeTitle: "สถานะถังเหรียญ (Token Bucket คงเหลือ)"
+          },
+          leaky_bucket: {
+            option: "Leaky Bucket (ถังน้ำรั่ว — คุมความเร็วขาออกให้นิ่ง)",
+            desc: "รับ Request เข้าคิวและระบายออกด้วยอัตราคงที่ หากเข้ามาเร็วเกินจนคิวเต็มจะถูกปัดทิ้งทันที",
+            capLabel: "ขนาดคิวสูงสุด (Queue Capacity)",
+            rateLabel: "อัตราระบายออก (ครั้ง/วินาที)",
+            gaugeTitle: "ระดับคิวในถังน้ำรั่ว (Leaky Bucket)"
+          },
+          sliding_window: {
+            option: "Sliding Window Counter (หน้าต่างเลื่อน — กันช่องโหว่รอยต่อ)",
+            desc: "คำนวณจำนวน Request แบบถ่วงน้ำหนักระหว่างหน้าต่างเวลา 2 วินาทีก่อนหน้ากับปัจจุบันเพื่อป้องกันการยิงซ้ำตรงรอยต่อ",
+            capLabel: "โควต้าสูงสุดต่อรอบ 2 วินาที",
+            rateLabel: "ค่าอ้างอิงอัตราความเร็ว",
+            gaugeTitle: "ปริมาณการใช้โควต้าหน้าต่างเลื่อน"
+          }
+        }
+      }
+    };
+
+    // =========================================================================
+    // [2] STATE MODEL (Language + Rate Limiter + Load Balancer + Chart History)
+    // ตัวแปรเก็บภาษาปัจจุบัน สถานะของถัง/หน้าต่างเวลา เซิร์ฟเวอร์ และข้อมูลกราฟ
+    // =========================================================================
+    let currentLang = "en";
+    let isRunning = true;
+    let algorithm = "token_bucket";
+    let incomingRps = 12;
+    let capacity = 15;
+    let rate = 10;
+
+    // สถานะภายในของแต่ละอัลกอริทึม
+    let tokens = capacity;
+    let waterLevel = 0;
+    const WINDOW_SEC = 2.0;
+    let windowStartMs = performance.now();
+    let currWinCount = 0;
+    let prevWinCount = 0;
+
+    // สถิติรวมและสถิติต่อวินาทีสำหรับกราฟ
+    let totalAllowed = 0;
+    let totalBlocked = 0;
+    let secAllowed = 0;
+    let secBlocked = 0;
+    let reqCounter = 0;
+    let lastTickMs = performance.now();
+    let requestAccumulator = 0;
+    let logEntries = [];
+
+    // กลุ่มเซิร์ฟเวอร์หลังบ้าน (Round-Robin)
+    let servers = [
+      { id: "srv-1", name: "Server A", healthy: true, handled: 0, flash: false },
+      { id: "srv-2", name: "Server B", healthy: true, handled: 0, flash: false },
+      { id: "srv-3", name: "Server C", healthy: true, handled: 0, flash: false }
+    ];
+    let lbCursor = 0;
+
+    // ประวัติกราฟ 30 วินาทีล่าสุด
+    const MAX_POINTS = 30;
+    const labels = Array.from({ length: MAX_POINTS }, (_, i) => `-${MAX_POINTS - i}s`);
+    const allowedSeries = Array(MAX_POINTS).fill(0);
+    const blockedSeries = Array(MAX_POINTS).fill(0);
+
+    // =========================================================================
+    // [3] DOM REFERENCES & CHART.JS INITIALIZATION
+    // อ้างอิง Element บนหน้าเว็บ และสร้างกราฟเส้นแบบ Real-time
+    // =========================================================================
+    const btnLangEn = document.getElementById("btn-lang-en");
+    const btnLangTh = document.getElementById("btn-lang-th");
+    const algoSelect = document.getElementById("algo-select");
+    const algoDesc = document.getElementById("algo-desc");
+    const sliderRps = document.getElementById("slider-rps");
+    const sliderCap = document.getElementById("slider-capacity");
+    const sliderRate = document.getElementById("slider-rate");
+    const valRps = document.getElementById("val-rps");
+    const valCap = document.getElementById("val-capacity");
+    const valRate = document.getElementById("val-rate");
+    const labelCap = document.getElementById("label-capacity");
+    const labelRate = document.getElementById("label-rate");
+    const gaugeTitle = document.getElementById("gauge-title");
+    const gaugeReadout = document.getElementById("gauge-readout");
+    const gaugeBar = document.getElementById("gauge-bar");
+    const kpiAllowed = document.getElementById("kpi-allowed");
+    const kpiBlocked = document.getElementById("kpi-blocked");
+    const kpiPassRate = document.getElementById("kpi-pass-rate");
+    const serverGrid = document.getElementById("server-grid");
+    const eventLog = document.getElementById("event-log");
+    const btnToggleRun = document.getElementById("btn-toggle-run");
+    const btnSpike = document.getElementById("btn-spike");
+    const btnReset = document.getElementById("btn-reset");
+    const simStatusPill = document.getElementById("sim-status-pill");
+
+    const ctx = document.getElementById("throughput-chart").getContext("2d");
+    const throughputChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: I18N.en.chartAllowed,
+            data: allowedSeries,
+            borderColor: "#3fb950",
+            backgroundColor: "rgba(63, 185, 80, 0.15)",
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 2
+          },
+          {
+            label: I18N.en.chartBlocked,
+            data: blockedSeries,
+            borderColor: "#f85149",
+            backgroundColor: "rgba(248, 81, 73, 0.15)",
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 150 },
+        scales: {
+          x: {
+            ticks: { color: "#8b949e", maxTicksLimit: 10 },
+            grid: { color: "rgba(48, 54, 61, 0.4)" }
+          },
+          y: {
+            beginAtZero: true,
+            suggestedMax: 25,
+            ticks: { color: "#8b949e" },
+            grid: { color: "rgba(48, 54, 61, 0.4)" }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: "#e6edf3", boxWidth: 12 } }
+        }
+      }
+    });
+
+    // =========================================================================
+    // [4] LANGUAGE SWITCHER ENGINE
+    // อัปเดตข้อความ UI ทั้งหมดบนหน้าจอเมื่อสลับระหว่าง EN และ ไทย
+    // =========================================================================
+    function applyLanguage(lang) {
+      currentLang = lang;
+      const t = I18N[lang];
+      document.documentElement.lang = lang;
+
+      btnLangEn.className = lang === "en"
+        ? "px-2.5 py-1 text-xs font-semibold rounded bg-[#1f6feb] text-white transition-colors"
+        : "px-2.5 py-1 text-xs font-semibold rounded text-[#8b949e] hover:text-[#e6edf3] transition-colors";
+      btnLangTh.className = lang === "th"
+        ? "px-2.5 py-1 text-xs font-semibold rounded bg-[#1f6feb] text-white transition-colors"
+        : "px-2.5 py-1 text-xs font-semibold rounded text-[#8b949e] hover:text-[#e6edf3] transition-colors";
+
+      document.getElementById("ui-title").textContent = t.title;
+      document.getElementById("ui-subtitle").textContent = t.subtitle;
+      document.getElementById("ui-config-heading").textContent = t.configHeading;
+      document.getElementById("ui-algo-label").textContent = t.algoLabel;
+      document.getElementById("ui-rps-label").textContent = t.rpsLabel;
+      document.getElementById("ui-kpi-allowed-label").textContent = t.kpiAllowed;
+      document.getElementById("ui-kpi-blocked-label").textContent = t.kpiBlocked;
+      document.getElementById("ui-kpi-pass-label").textContent = t.kpiPass;
+      document.getElementById("ui-server-heading").textContent = t.serverHeading;
+      document.getElementById("ui-server-hint").textContent = t.serverHint;
+      document.getElementById("ui-chart-heading").textContent = t.chartHeading;
+      document.getElementById("ui-log-heading").textContent = t.logHeading;
+
+      btnSpike.textContent = t.spike;
+      btnReset.textContent = t.reset;
+      btnToggleRun.textContent = isRunning ? t.pause : t.resume;
+      simStatusPill.innerHTML = isRunning
+        ? `<span class="w-1.5 h-1.5 rounded-full bg-[#3fb950]"></span>${t.running}`
+        : `<span class="w-1.5 h-1.5 rounded-full bg-[#e3b341]"></span>${t.paused}`;
+
+      // อัปเดตตัวเลือกใน Dropdown
+      Array.from(algoSelect.options).forEach(opt => {
+        if (t.algos[opt.value]) opt.textContent = t.algos[opt.value].option;
+      });
+
+      // อัปเดตชื่อเส้นกราฟ
+      throughputChart.data.datasets[0].label = t.chartAllowed;
+      throughputChart.data.datasets[1].label = t.chartBlocked;
+      throughputChart.update();
+
+      updateControlLabels();
+      renderMetrics(performance.now());
+    }
+
+    // =========================================================================
+    // [5] RATE LIMITING & LOAD BALANCING ENGINE
+    // กลไกตัดสินใจรับ/บล็อก Request ของทั้ง 3 อัลกอริทึม และ Round-Robin Routing
+    // =========================================================================
+    function updateAlgorithmTime(nowMs, dtSec) {
+      if (algorithm === "token_bucket") {
+        tokens = Math.min(capacity, tokens + dtSec * rate);
+      } else if (algorithm === "leaky_bucket") {
+        waterLevel = Math.max(0, waterLevel - dtSec * rate);
+      } else {
+        const elapsedSec = (nowMs - windowStartMs) / 1000.0;
+        if (elapsedSec >= WINDOW_SEC * 2) {
+          prevWinCount = 0;
+          currWinCount = 0;
+          windowStartMs = nowMs;
+        } else if (elapsedSec >= WINDOW_SEC) {
+          prevWinCount = currWinCount;
+          currWinCount = 0;
+          windowStartMs += WINDOW_SEC * 1000;
+        }
+      }
+    }
+
+    function evaluateRequest(nowMs) {
+      if (algorithm === "token_bucket") {
+        if (tokens >= 1.0) {
+          tokens -= 1.0;
+          return true;
+        }
+        return false;
+      }
+      if (algorithm === "leaky_bucket") {
+        if (waterLevel + 1.0 <= capacity) {
+          waterLevel += 1.0;
+          return true;
+        }
+        return false;
+      }
+      const elapsedSec = Math.min(WINDOW_SEC, (nowMs - windowStartMs) / 1000.0);
+      const prevWeight = 1.0 - (elapsedSec / WINDOW_SEC);
+      const estimated = (prevWinCount * prevWeight) + currWinCount;
+      if (estimated + 1.0 <= capacity) {
+        currWinCount += 1;
+        return true;
+      }
+      return false;
+    }
+
+    function routeToServer() {
+      const n = servers.length;
+      for (let i = 0; i < n; i++) {
+        const srv = servers[lbCursor];
+        lbCursor = (lbCursor + 1) % n;
+        if (srv.healthy) {
+          srv.handled += 1;
+          srv.flash = true;
+          return srv;
+        }
+      }
+      return null;
+    }
+
+    function sendSingleRequest(nowMs, isBurst = false) {
+      reqCounter += 1;
+      const allowed = evaluateRequest(nowMs);
+      const ts = new Date().toLocaleTimeString("en-GB", { hour12: false });
+
+      if (!allowed) {
+        totalBlocked += 1;
+        secBlocked += 1;
+        pushLog(`[${ts}] #${reqCounter} ${isBurst ? "[SPIKE] " : ""}429 TOO_MANY_REQUESTS (${algorithm})`, "text-[#f85149]");
+        return;
+      }
+
+      const srv = routeToServer();
+      if (!srv) {
+        totalBlocked += 1;
+        secBlocked += 1;
+        pushLog(`[${ts}] #${reqCounter} 503 SERVICE_UNAVAILABLE (All servers down)`, "text-[#e3b341]");
+        return;
+      }
+
+      totalAllowed += 1;
+      secAllowed += 1;
+      pushLog(`[${ts}] #${reqCounter} ${isBurst ? "[SPIKE] " : ""}200 OK -> ${srv.name}`, "text-[#3fb950]");
+    }
+
+    function pushLog(message, colorClass) {
+      logEntries.unshift({ message, colorClass });
+      if (logEntries.length > 25) logEntries.pop();
+    }
+
+    // =========================================================================
+    // [6] UI RENDERING & SIMULATION LOOPS
+    // อัปเดตแถบวัดสถานะ ตัวเลข KPI การ์ดเซิร์ฟเวอร์ และกราฟสด
+    // =========================================================================
+    function renderServers() {
+      const t = I18N[currentLang];
+      serverGrid.innerHTML = servers.map(s => {
+        const border = !s.healthy
+          ? "border-[#f85149]/50 bg-[#da3633]/10"
+          : (s.flash ? "border-[#58a6ff] bg-[#1f6feb]/20" : "border-[#30363d] bg-[#0d1117]");
+        const badge = s.healthy
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#238636]/20 text-[#3fb950]">${t.healthy}</span>`
+          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#da3633]/20 text-[#f85149]">${t.down}</span>`;
+        return `
+          <button type="button" data-server-id="${s.id}" class="p-2.5 rounded-md border ${border} text-left transition-colors hover:border-[#58a6ff]">
+            <div class="flex items-center justify-between gap-1 mb-1">
+              <span class="text-xs font-semibold text-[#e6edf3]">${s.name}</span>
+              ${badge}
+            </div>
+            <div class="mono text-[11px] text-[#8b949e]">${t.handled}: <span class="text-[#e6edf3]">${s.handled}</span></div>
+          </button>`;
+      }).join("");
+      servers.forEach(s => { s.flash = false; });
+    }
+
+    function renderMetrics(nowMs) {
+      const t = I18N[currentLang];
+      kpiAllowed.textContent = String(totalAllowed);
+      kpiBlocked.textContent = String(totalBlocked);
+      const total = totalAllowed + totalBlocked;
+      const pct = total > 0 ? ((totalAllowed / total) * 100).toFixed(1) : "100.0";
+      kpiPassRate.textContent = `${pct}%`;
+
+      let fillPct = 0;
+      let barColor = "bg-[#1f6feb]";
+      if (algorithm === "token_bucket") {
+        fillPct = Math.min(100, (tokens / capacity) * 100);
+        gaugeReadout.textContent = `${tokens.toFixed(1)} / ${capacity} ${t.unitTokens}`;
+        barColor = fillPct < 20 ? "bg-[#f85149]" : "bg-[#1f6feb]";
+      } else if (algorithm === "leaky_bucket") {
+        fillPct = Math.min(100, (waterLevel / capacity) * 100);
+        gaugeReadout.textContent = `${waterLevel.toFixed(1)} / ${capacity} ${t.unitQueued}`;
+        barColor = fillPct > 80 ? "bg-[#f85149]" : "bg-[#d29922]";
+      } else {
+        const elapsedSec = Math.min(WINDOW_SEC, (nowMs - windowStartMs) / 1000.0);
+        const est = (prevWinCount * (1.0 - elapsedSec / WINDOW_SEC)) + currWinCount;
+        fillPct = Math.min(100, (est / capacity) * 100);
+        gaugeReadout.textContent = `${est.toFixed(1)} / ${capacity} ${t.unitWin}`;
+        barColor = fillPct > 85 ? "bg-[#f85149]" : "bg-[#a371f7]";
+      }
+      gaugeBar.className = `h-full ${barColor} transition-all duration-150`;
+      gaugeBar.style.width = `${fillPct.toFixed(1)}%`;
+
+      eventLog.innerHTML = logEntries.length
+        ? logEntries.map(e => `<div class="${e.colorClass}">${e.message}</div>`).join("")
+        : `<div class="text-[#6e7681] italic">${t.waitingLog}</div>`;
+      renderServers();
+    }
+
+    function updateControlLabels() {
+      const t = I18N[currentLang];
+      const info = t.algos[algorithm];
+      algoDesc.textContent = info.desc;
+      labelCap.textContent = info.capLabel;
+      labelRate.textContent = info.rateLabel;
+      gaugeTitle.textContent = info.gaugeTitle;
+      valRps.textContent = `${incomingRps} ${t.unitRps}`;
+      valCap.textContent = String(capacity);
+      valRate.textContent = `${rate} ${t.unitPerSec}`;
+    }
+
+    function resetSimulation() {
+      tokens = capacity;
+      waterLevel = 0;
+      windowStartMs = performance.now();
+      currWinCount = 0;
+      prevWinCount = 0;
+      totalAllowed = 0;
+      totalBlocked = 0;
+      secAllowed = 0;
+      secBlocked = 0;
+      reqCounter = 0;
+      requestAccumulator = 0;
+      logEntries = [];
+      servers.forEach(s => { s.handled = 0; s.healthy = true; s.flash = false; });
+      allowedSeries.fill(0);
+      blockedSeries.fill(0);
+      throughputChart.update();
+      renderMetrics(performance.now());
+    }
+
+    // 100ms Physics / Traffic Loop
+    let fastTimer = setInterval(() => {
+      const nowMs = performance.now();
+      const dtSec = Math.min(0.25, (nowMs - lastTickMs) / 1000.0);
+      lastTickMs = nowMs;
+      if (!isRunning) return;
+
+      updateAlgorithmTime(nowMs, dtSec);
+      requestAccumulator += incomingRps * dtSec;
+      while (requestAccumulator >= 1.0) {
+        sendSingleRequest(nowMs, false);
+        requestAccumulator -= 1.0;
+      }
+      renderMetrics(nowMs);
+    }, 100);
+
+    // 1-Second Chart Sampling Loop
+    let chartTimer = setInterval(() => {
+      if (!isRunning) return;
+      allowedSeries.push(secAllowed);
+      allowedSeries.shift();
+      blockedSeries.push(secBlocked);
+      blockedSeries.shift();
+      secAllowed = 0;
+      secBlocked = 0;
+      throughputChart.update();
+    }, 1000);
+
+    // =========================================================================
+    // [7] EVENT LISTENERS
+    // การผูกปุ่มสลับภาษา ปุ่มควบคุม สไลเดอร์ และการคลิกปิด/เปิดเซิร์ฟเวอร์
+    // =========================================================================
+    btnLangEn.addEventListener("click", () => applyLanguage("en"));
+    btnLangTh.addEventListener("click", () => applyLanguage("th"));
+
+    algoSelect.addEventListener("change", () => {
+      algorithm = algoSelect.value;
+      updateControlLabels();
+      resetSimulation();
+    });
+    sliderRps.addEventListener("input", () => {
+      incomingRps = Number(sliderRps.value);
+      updateControlLabels();
+    });
+    sliderCap.addEventListener("input", () => {
+      capacity = Number(sliderCap.value);
+      tokens = Math.min(tokens, capacity);
+      updateControlLabels();
+    });
+    sliderRate.addEventListener("input", () => {
+      rate = Number(sliderRate.value);
+      updateControlLabels();
+    });
+    btnToggleRun.addEventListener("click", () => {
+      const t = I18N[currentLang];
+      isRunning = !isRunning;
+      lastTickMs = performance.now();
+      btnToggleRun.textContent = isRunning ? t.pause : t.resume;
+      btnToggleRun.className = isRunning
+        ? "px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#238636] hover:bg-[#2ea043] text-white transition-colors"
+        : "px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#1f6feb] hover:bg-[#388bfd] text-white transition-colors";
+      simStatusPill.innerHTML = isRunning
+        ? `<span class="w-1.5 h-1.5 rounded-full bg-[#3fb950]"></span>${t.running}`
+        : `<span class="w-1.5 h-1.5 rounded-full bg-[#e3b341]"></span>${t.paused}`;
+    });
+    btnSpike.addEventListener("click", () => {
+      const nowMs = performance.now();
+      for (let i = 0; i < 40; i++) {
+        sendSingleRequest(nowMs, true);
+      }
+      renderMetrics(nowMs);
+    });
+    btnReset.addEventListener("click", resetSimulation);
+
+    serverGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-server-id]");
+      if (!btn) return;
+      const id = btn.getAttribute("data-server-id");
+      const srv = servers.find(s => s.id === id);
+      if (srv) {
+        srv.healthy = !srv.healthy;
+        renderServers();
+      }
+    });
+
+    // Init
+    applyLanguage("en");
+  </script>
+</body>
+</html>
