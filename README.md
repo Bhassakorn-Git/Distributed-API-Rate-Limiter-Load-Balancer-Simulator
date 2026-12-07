@@ -1,6 +1,6 @@
 # Distributed API Rate-Limiter & Load-Balancer Simulator
 
-**Language:** English | [ภาษาไทย (Thai)](https://www.google.com/search?q=README_Project3_TH.md)
+**Language:** English | [ภาษาไทย (Thai)](README_th.md)
 
 A production-inspired System Design portfolio project demonstrating **API Gateway Rate Limiting** (`Token Bucket`, `Leaky Bucket`, `Sliding Window Counter`) and **Round-Robin Load Balancing with Failover**. Includes a **bilingual (EN / TH)** interactive real-time browser simulator, a typed Python core module with deterministic unit tests, and bilingual (EN / TH) LaTeX architecture whitepapers.
 
